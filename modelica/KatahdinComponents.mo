@@ -7,6 +7,7 @@ package KatahdinComponents
     constant Integer nZones = 4 "Zones on the distribution loop";
     constant Integer nSeg = 36 "Layers in each store tank";
     constant Integer sensorCell[3] = {6, 19, 35} "Layer read by each depth sensor of a tank, top first: centres near 101, 58 and 5 US gal from the bottom of a 119 US gal tank";
+    parameter String layoutType = "gw.katahdin.layout" "Layout word this plant is built for";
 
     Hydronic.RealInput v1Position(start = 0) "V1, exchanger to supply header: 0 closed, 1 open"
       annotation(Placement(transformation(origin = {-110, 62}, extent = {{-5, -5}, {5, 5}}, rotation = -90)));

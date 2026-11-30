@@ -53,6 +53,7 @@ package Katahdin
     constant Integer nCells = 3 * nSeg "Layers in the store, hot tank top first";
     constant Integer nHot = 2 * nSeg "Layers above the junction: the hot and middle tanks";
     constant Integer sensorCell[3] = {6, 19, 35} "Layer read by each depth sensor of a tank, top first: centres near 101, 58 and 5 US gal from the bottom of a 119 US gal tank";
+    parameter String layoutType = "gw.katahdin.layout" "Layout word this plant is built for";
 
     input Real v1Position(start = 0) "V1, exchanger to supply header: 0 closed, 1 open";
     input Real v2Position(start = 1) "V2, supply header to hot tank top: 0 closed, 1 open";

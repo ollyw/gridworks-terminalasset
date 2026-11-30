@@ -7,6 +7,7 @@ package Beech
     constant Integer nZones = 2 "Zones on the distribution loop: down, up";
     constant Integer nSeg = 36 "Layers in the buffer and in each store tank";
     constant Integer sensorCell[3] = {6, 19, 35} "Layer read by each depth sensor of a tank, top first: centres near 101, 58 and 5 US gal from the bottom of a 119 US gal tank";
+    parameter String layoutType = "gw.house0.layout" "Layout word this plant is built for";
 
     Hydronic.RealInput hpEnable(start = 0) "The scada's call for the heat pump: 0 no call, 1 call"
       annotation(Placement(transformation(origin = {1365, -112.5}, extent = {{-5, -5}, {5, 5}}, rotation = -90)));

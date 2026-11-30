@@ -20,7 +20,13 @@ from gwta.config import GwtaSettings
 from gwta.fmu_model import ENCODER_BY_UNIT_AND_TELEMETRY, FmuPlantModel, RelayEffect
 from gwta.hello import provision_topology, wait_for_consuming
 from gwta.katahdin import effect_by_relay, katahdin_model, variable_by_channel
-from gwta.plant import SimulatedPlant, actuation_binding_key, lrh, write_g_node_json
+from gwta.plant import (
+    SimulatedPlant,
+    actuation_binding_key,
+    fmu_model,
+    lrh,
+    write_g_node_json,
+)
 from gwta.plant_layout import (
     PlantLayout,
     load_layout,
@@ -50,7 +56,9 @@ from gwta.sensing import (
     with_shared_thermistors,
 )
 
-FMU_PATH = Path(__file__).parent.parent / "build" / "KatahdinPlant.fmu"
+BUILD = Path(__file__).parent.parent / "build"
+FMU_PATH = BUILD / "KatahdinPlant.fmu"
+BEECH_FMU_PATH = BUILD / "BeechPlant.fmu"
 CONFIG = Path(__file__).parent / "config"
 HAZEL_PATH = CONFIG / "gw.house0.no.sieg.hazel.layout.json"
 LARCH_PATH = CONFIG / "gw.katahdin.larch.layout.json"
@@ -722,8 +730,9 @@ def test_an_override_replaces_the_fmus_own_value(bench: list[Bench]) -> None:
         ({"UAExchangr": 600.0}, "UAExchangr is not a parameter"),
         ({"v1Position": 1.0}, "v1Position is not a parameter"),
         ({"hpLwt": 300.0}, "hpLwt is not a parameter"),
+        ({"layoutType": 1.0}, "layoutType is not a parameter"),
     ],
-    ids=["unknown", "relay-driven", "an-output"],
+    ids=["unknown", "relay-driven", "an-output", "layout-type"],
 )
 def test_an_override_of_what_cannot_be_set_is_refused_by_name(
     overrides: Mapping[str, float], message: str
@@ -768,6 +777,23 @@ def test_a_house_with_another_number_of_zones_is_refused() -> None:
         katahdin_model(
             fmu_path=FMU_PATH,
             layout=plant_layout(adjusted(two_circuits)),
+            overrides={},
+            start_ms=START_MS,
+        )
+
+
+@pytest.mark.fmu
+def test_a_house0_fmu_is_refused_for_a_katahdin_layout() -> None:
+    word = load_layout(LARCH_PATH)
+    with pytest.raises(
+        ValueError,
+        match="BeechPlant.fmu is for gw.house0.layout, and the layout is "
+        "gw.katahdin.layout",
+    ):
+        fmu_model(
+            word,
+            fmu_path=BEECH_FMU_PATH,
+            layout=plant_layout(word),
             overrides={},
             start_ms=START_MS,
         )
