@@ -41,7 +41,7 @@ from gwbase.wrapped import wrap_bytes
 from pydantic import TypeAdapter
 
 from gwta.config import GwtaSettings
-from gwta.fmu_model import FmuPlantModel
+from gwta.fmu_model import FmuPlantModel, require_layout_type
 from gwta.outdoor import OUTDOOR_INPUT, WeatherOutdoor
 from gwta.hello import provision_topology, wait_for_consuming
 from gwta.house0 import house0_model
@@ -225,13 +225,16 @@ def fmu_model(
     overrides: Mapping[str, float],
     start_ms: UTCMilliseconds,
 ) -> FmuPlantModel:
-    """The physics of the house a layout word describes. A House0 house
-    with no Siegenthaler loop has none."""
+    """The physics of the house a layout word describes. The FMU must
+    declare that layout's type word. A House0 house with no Siegenthaler
+    loop has none."""
     if isinstance(word, KatahdinLayout):
+        require_layout_type(fmu_path, word.type_name)
         return katahdin_model(
             fmu_path=fmu_path, layout=layout, overrides=overrides, start_ms=start_ms
         )
     if isinstance(word, House0Layout):
+        require_layout_type(fmu_path, word.type_name)
         return house0_model(
             fmu_path=fmu_path, layout=layout, overrides=overrides, start_ms=start_ms
         )

@@ -27,6 +27,10 @@ from gwta.sema.types import SimPlantActuation
 # stays the same whatever cadence the caller keeps.
 MAX_FMU_STEP_S = 5.0
 
+# Fixed String parameter every plant FMU declares: the layout word it was
+# built for. Compared with the loaded layout before any channel is bound.
+LAYOUT_TYPE_PARAMETER = "layoutType"
+
 KELVIN_AT_0_C = 273.15
 M3_PER_S_PER_GPM = 6.30902e-5
 
@@ -74,6 +78,31 @@ CONTACT = {
     RelayClosedOrOpen.RelayClosed.value: 1.0,
     RelayClosedOrOpen.RelayOpen.value: 0.0,
 }
+
+
+def layout_type_of(fmu_path: Path) -> str:
+    """The layout word the FMU was built for, from its fixed String
+    parameter. Refused if the FMU does not declare one."""
+    variable = next(
+        (
+            v
+            for v in read_model_description(str(fmu_path)).modelVariables
+            if v.name == LAYOUT_TYPE_PARAMETER
+        ),
+        None,
+    )
+    if variable is None or variable.type != "String" or not variable.start:
+        raise ValueError(f"{fmu_path.name} does not declare its layout type")
+    return variable.start
+
+
+def require_layout_type(fmu_path: Path, layout_type: str) -> None:
+    """Refuse an FMU built for another layout word than the one loaded."""
+    declared = layout_type_of(fmu_path)
+    if declared != layout_type:
+        raise ValueError(
+            f"{fmu_path.name} is for {declared}, and the layout is {layout_type}"
+        )
 
 
 def relay_effects(
@@ -168,9 +197,13 @@ class FmuPlantModel(PlantModel):
                 )
         for name in overrides:
             variable = variables.get(name)
-            settable = variable is not None and (
-                variable.causality == "parameter"
-                or (variable.causality == "input" and name not in driven)
+            settable = (
+                variable is not None
+                and variable.type == "Real"
+                and (
+                    variable.causality == "parameter"
+                    or (variable.causality == "input" and name not in driven)
+                )
             )
             if not settable:
                 raise ValueError(

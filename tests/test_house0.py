@@ -16,7 +16,9 @@ from gwta.plant_layout import PlantLayout, load_layout, load_plant_layout, plant
 from gwta.sema.enums import ChangeRelayPin
 from gwta.sema.types import RelayControlConfig, SimPlantActuation
 
-FMU_PATH = Path(__file__).parent.parent / "build" / "BeechPlant.fmu"
+BUILD = Path(__file__).parent.parent / "build"
+FMU_PATH = BUILD / "BeechPlant.fmu"
+KATAHDIN_FMU_PATH = BUILD / "KatahdinPlant.fmu"
 CONFIG = Path(__file__).parent / "config"
 BEECH_PATH = CONFIG / "gw.house0.beech.layout.json"
 ORANGE_PATH = CONFIG / "gw.house0.orange.layout.json"
@@ -232,6 +234,23 @@ def test_a_house_with_no_siegenthaler_loop_has_no_fmu() -> None:
         fmu_model(
             word,
             fmu_path=FMU_PATH,
+            layout=plant_layout(word),
+            overrides={},
+            start_ms=START_MS,
+        )
+
+
+@pytest.mark.fmu
+def test_a_katahdin_fmu_is_refused_for_a_house0_layout() -> None:
+    word = load_layout(BEECH_PATH)
+    with pytest.raises(
+        ValueError,
+        match="KatahdinPlant.fmu is for gw.katahdin.layout, and the layout is "
+        "gw.house0.layout",
+    ):
+        fmu_model(
+            word,
+            fmu_path=KATAHDIN_FMU_PATH,
             layout=plant_layout(word),
             overrides={},
             start_ms=START_MS,

@@ -160,11 +160,13 @@ forecast and set `TOutdoor` from it: each slice is a point at the slice's
 start, and between points the temperature moves in a straight line. Until
 the first forecast arrives, `TOutdoor` holds the value it started with.
 
-The plant refuses, by name, a layout it cannot serve: one with a channel
-the model has no value for, one with a number of zone circuits other than
-the four the FMU is generated with, one that does not say which of a
-relay's two states it is in when energised, and an override that names
-neither a parameter nor an input free of a relay.
+The plant refuses, by name, a layout it cannot serve: an FMU built for
+another layout type than the one loaded (each plant declares a fixed
+`layoutType` String), one with a channel the model has no value for, one
+with a number of zone circuits other than the four the FMU is generated
+with, one that does not say which of a relay's two states it is in when
+energised, and an override that names neither a Real parameter nor an
+input free of a relay.
 
 ### A Katahdin layout
 
