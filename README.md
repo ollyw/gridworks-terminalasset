@@ -219,7 +219,7 @@ input each relay drives:
 | `primary-pump-scada-ops-relay` | off | the scada's primary pump is on |
 | `hp-loop-on-off-relay` | the Siegenthaler valve's motor runs | the valve holds |
 | `hp-loop-keep-send-relay` | the motor runs toward send | toward keep |
-| `charge-discharge-relay` | the store discharges and the ISO valve is open | the store charges and the ISO valve is closed |
+| `charge-discharge-relay` | valved to discharge, with the ISO valve open | valved to charge, with the ISO valve closed |
 | `store-pump-relay` | off | the store pump is on |
 | a zone's failsafe relay | the zone's thermostat calls | the scada holds the zone's call |
 | a zone's ops relay | no call | the scada calls the zone |
