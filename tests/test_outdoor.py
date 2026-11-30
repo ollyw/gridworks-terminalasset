@@ -1,11 +1,15 @@
 """Outdoor temperature from a weather forecast: points at slice starts,
 a straight line between them."""
 
+import http.client
 import json
+import logging
+import time
 from datetime import UTC, datetime, timedelta
 
 from gwta.outdoor import (
     TemperaturePoint,
+    WeatherOutdoor,
     fahrenheit_to_kelvin,
     interpolate,
     pull_temperature_points,
@@ -93,3 +97,40 @@ def test_the_pull_reads_the_bundle_and_its_latest_forecast() -> None:
         opener=opener,
     )
     assert points == [TemperaturePoint(START.timestamp(), fahrenheit_to_kelvin(40))]
+
+
+def test_the_poll_thread_survives_failures_that_used_to_kill_it(
+    monkeypatch, caplog
+) -> None:
+    monkeypatch.setattr("gwta.outdoor.RETRY_S", 0.01)
+    monkeypatch.setattr("gwta.outdoor.POLL_S", 0.01)
+    attempts: list[object] = []
+    held = [TemperaturePoint(START.timestamp(), fahrenheit_to_kelvin(40))]
+
+    def pull(
+        api_url: str,  # noqa: ARG001
+        bundle_name: str,  # noqa: ARG001
+        *,
+        timeout_s: float = 0,  # noqa: ARG001
+        opener: object = None,  # noqa: ARG001
+    ) -> list[TemperaturePoint]:
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise AttributeError("'str' object has no attribute 'get'")
+        if len(attempts) == 2:
+            raise http.client.IncompleteRead(b"partial")
+        return held
+
+    monkeypatch.setattr("gwta.outdoor.pull_temperature_points", pull)
+    outdoor = WeatherOutdoor("http://weather/d1-weather", "us.me.millinocket.moose")
+    with caplog.at_level(logging.WARNING, logger="gwta.outdoor"):
+        outdoor.start()
+        for _ in range(200):
+            if outdoor.kelvin_at(START.timestamp()) is not None:
+                break
+            time.sleep(0.01)
+        outdoor.stop()
+    assert outdoor.kelvin_at(START.timestamp()) == held[0].kelvin
+    assert len(attempts) >= 3
+    assert outdoor._thread is not None and not outdoor._thread.is_alive()
+    assert sum(1 for r in caplog.records if "weather pull" in r.message) >= 2

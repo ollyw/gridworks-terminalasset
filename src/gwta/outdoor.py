@@ -12,7 +12,6 @@ needs are read here, and this module goes when the seed takes the words.
 import json
 import logging
 import threading
-import urllib.error
 import urllib.request
 from collections.abc import Callable
 from datetime import datetime
@@ -161,7 +160,14 @@ def pull_temperature_points(
     listed = _read_json(f"{base}/bundles", timeout_s, opener)
     if not isinstance(listed, list):
         raise ValueError(f"{base}/bundles did not return a list")
-    bundle = next((item for item in listed if item.get("Name") == bundle_name), None)
+    bundle = next(
+        (
+            item
+            for item in listed
+            if isinstance(item, dict) and item.get("Name") == bundle_name
+        ),
+        None,
+    )
     if bundle is None:
         raise ValueError(f"the weather service has no bundle {bundle_name}")
     forecast = _read_json(f"{base}/latest-forecast/{bundle_name}", timeout_s, opener)
@@ -204,12 +210,8 @@ class WeatherOutdoor:
             return None
         return interpolate(points, now_s)
 
-    def _pull(self) -> bool:
-        try:
-            points = pull_temperature_points(self.api_url, self.bundle_name)
-        except (OSError, urllib.error.URLError, ValueError, KeyError, TypeError) as e:
-            LOGGER.warning("weather pull for %s failed: %s", self.bundle_name, e)
-            return False
+    def _pull(self) -> None:
+        points = pull_temperature_points(self.api_url, self.bundle_name)
         with self._lock:
             self._points = points
         LOGGER.info(
@@ -218,9 +220,13 @@ class WeatherOutdoor:
             len(points),
             points[0].kelvin,
         )
-        return True
 
     def _run(self) -> None:
         while not self._stop.is_set():
-            ok = self._pull()
+            try:
+                self._pull()
+                ok = True
+            except Exception as e:
+                LOGGER.warning("weather pull for %s failed: %s", self.bundle_name, e)
+                ok = False
             self._stop.wait(POLL_S if ok else RETRY_S)
