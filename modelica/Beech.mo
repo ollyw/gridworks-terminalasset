@@ -24,7 +24,7 @@ package Beech
       annotation(Placement(transformation(origin = {1081.5, -18}, extent = {{-5, -5}, {5, 5}}, rotation = -90)));
     Hydronic.RealInput siegTowardKeep(start = 0) "Which way the Siegenthaler valve motor runs: 0 toward send, 1 toward keep"
       annotation(Placement(transformation(origin = {1060.5, -18}, extent = {{-5, -5}, {5, 5}}, rotation = -90)));
-    Hydronic.RealInput chargeDischarge(start = 0) "The store relay: 0 discharge, with the ISO valve open; 1 charge, with the ISO valve closed"
+    Hydronic.RealInput valvedToCharge(start = 0) "The store valves: 0 discharge posture, ISO open; 1 charge posture, ISO closed. No flow of its own"
       annotation(Placement(transformation(origin = {754.5, -33}, extent = {{-5, -5}, {5, 5}}, rotation = -90)));
     Hydronic.RealInput storePumpOn(start = 0) "Store pump: 0 off, 1 on"
       annotation(Placement(transformation(origin = {750, -349.2}, extent = {{-5, -5}, {5, 5}})));
@@ -425,11 +425,11 @@ package Beech
       annotation(Line(points = {{1060.5, -18}, {1060.5, -51}}, color = {0, 0, 127}));
     connect(siegMotor.position, siegValve.position)
       annotation(Line(points = {{1071, -75}, {1071, -105}}, color = {0, 0, 127}));
-    connect(chargeDischarge, isoPosition.u)
+    connect(valvedToCharge, isoPosition.u)
       annotation(Line(points = {{754.5, -33}, {754.5, -135}}, color = {0, 0, 127}));
     connect(isoPosition.y, isoValve.position)
       annotation(Line(points = {{754.5, -159}, {754.5, -181.5}}, color = {0, 0, 127}));
-    connect(chargeDischarge, chargeValve.position)
+    connect(valvedToCharge, chargeValve.position)
       annotation(Line(points = {{754.5, -33}, {732, -33}, {732, -255}, {768, -255}}, color = {0, 0, 127}));
     connect(storePumpOn, storePump.on)
       annotation(Line(points = {{750, -349.2}, {768, -349.2}}, color = {0, 0, 127}));

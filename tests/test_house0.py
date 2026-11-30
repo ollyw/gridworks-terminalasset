@@ -164,7 +164,7 @@ def test_relays_rest_with_the_boiler_heating_the_house() -> None:
         "primary-pump-scada-ops-relay": ("primaryPumpOn", 0.0),
         "hp-loop-on-off-relay": ("siegMotorOn", 1.0),
         "hp-loop-keep-send-relay": ("siegTowardKeep", 0.0),
-        "charge-discharge-relay": ("chargeDischarge", 0.0),
+        "charge-discharge-relay": ("valvedToCharge", 0.0),
         "store-pump-relay": ("storePumpOn", 0.0),
         "zone1-down-failsafe-relay": ("zoneScadaControl[1]", 0.0),
         "zone1-down-ops-relay": ("zoneScadaCall[1]", 0.0),
@@ -198,10 +198,10 @@ def test_a_relay_is_in_the_state_the_layout_gives_its_position() -> None:
         }
     )
     assert effect_by_relay(house)["charge-discharge-relay"] == RelayEffect(
-        "chargeDischarge", energized=1.0, de_energized=0.0
+        "valvedToCharge", energized=1.0, de_energized=0.0
     )
     assert effect_by_relay(swapped)["charge-discharge-relay"] == RelayEffect(
-        "chargeDischarge", energized=0.0, de_energized=1.0
+        "valvedToCharge", energized=0.0, de_energized=1.0
     )
 
 

@@ -118,7 +118,7 @@ def state_effects(hydronic: Hydronic) -> dict[SpaceheatName, StateEffect]:
         "primary-pump-scada-ops-relay": StateEffect("primaryPumpOn", CONTACT),
         "hp-loop-on-off-relay": StateEffect("siegMotorOn", CONTACT),
         "hp-loop-keep-send-relay": StateEffect("siegTowardKeep", KEEP_SEND),
-        "charge-discharge-relay": StateEffect("chargeDischarge", STORE_FLOW),
+        "charge-discharge-relay": StateEffect("valvedToCharge", STORE_FLOW),
         "store-pump-relay": StateEffect("storePumpOn", CONTACT),
     }
     backup = hydronic.backup
