@@ -14,6 +14,7 @@ from fmpy import read_model_description
 
 from gwta.fmu_model import (
     CONTACT,
+    DEPTH_SUFFIXES,
     FmuPlantModel,
     RelayEffect,
     StateEffect,
@@ -51,7 +52,6 @@ VARIABLE_BY_FLOW_CHANNEL: dict[SpaceheatName, str] = {
 }
 
 BUFFER_DEPTHS = 3
-DEPTH_SUFFIXES = ("", "-device", "-micro-v")
 
 # What each of a relay's two states is to the plant input the relay drives,
 # by the state's name in the relay's relay.control.config. Hand-kept: the

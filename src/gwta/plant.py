@@ -37,6 +37,7 @@ from gwbase.gridworks_actor import GridworksActor
 from gwbase.sema.enums import GwGNodeClass
 from gwbase.sema.types.gridworks_header import GridworksHeader
 from gwbase.transport_encoding import RoutingEnvelope, WrappedRoutingEnvelope
+from fmpy import read_model_description
 from gwbase.wrapped import wrap_bytes
 from pydantic import TypeAdapter
 
@@ -50,7 +51,11 @@ from gwta.plant_layout import Layout, PlantLayout, load_layout, plant_layout
 from gwta.plant_model import DriftModel, PlantModel
 from gwta.sema.base import SemaError
 from gwta.sema.codec import SemaCodec
-from gwta.sema.property_format import UTCMilliseconds
+from gwta.sema.property_format import (
+    UTCMilliseconds,
+    UtcIso8601Millis,
+    UtcIso8601MillisFormat,
+)
 from gwta.sema.types import (
     GNodeGt,
     House0Layout,
@@ -71,7 +76,6 @@ SKEW_WARN_MS = 2_000
 
 OVERRIDES = TypeAdapter(dict[str, float])
 
-FLUX_TYPE_NAME = "sim.plant.flux"
 ACTUATION_TYPE_NAME = "sim.plant.actuation"
 
 
@@ -91,8 +95,8 @@ def wall_ms() -> UTCMilliseconds:
     return int(time.time() * 1000)
 
 
-def wall_time_utc() -> str:
-    return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+def wall_time_utc() -> UtcIso8601Millis:
+    return UtcIso8601MillisFormat.from_datetime(datetime.now(UTC))
 
 
 def write_g_node_json(path: Path, g_node: GNodeGt) -> Path:
@@ -300,10 +304,24 @@ def main() -> None:
     settings = GwtaSettings.load()
     word = load_layout(args.layout)
     layout = plant_layout(word)
+    if settings.service_alias != layout.g_node.alias:
+        raise ValueError(
+            f"GWTA_SERVICE_ALIAS {settings.service_alias!r} is not the layout's "
+            f"TerminalAsset {layout.g_node.alias!r}"
+        )
     write_g_node_json(settings.g_node_path, layout.g_node)
 
     if not args.no_provision:
         provision_topology(settings.rabbit.url.get_secret_value())
+
+    if args.weather_url is not None:
+        assert args.fmu is not None
+        has_outdoor = any(
+            variable.name == OUTDOOR_INPUT and variable.causality == "input"
+            for variable in read_model_description(str(args.fmu)).modelVariables
+        )
+        if not has_outdoor:
+            parser.error(f"{args.fmu} has no {OUTDOOR_INPUT} input")
 
     model: PlantModel
     if args.fmu is None:
@@ -321,24 +339,20 @@ def main() -> None:
             overrides=overrides,
             start_ms=wall_ms(),
         )
-    plant = SimulatedPlant(
-        settings=settings,
-        layout=layout,
-        model=model,
-        now_ms=wall_ms,
-    )
+    plant: SimulatedPlant | None = None
     outdoor: WeatherOutdoor | None = None
-    if args.weather_url is not None:
-        if (
-            not isinstance(model, FmuPlantModel)
-            or OUTDOOR_INPUT not in model.reference_by_variable
-        ):
-            parser.error(f"{args.fmu} has no {OUTDOOR_INPUT} input")
-        outdoor = WeatherOutdoor(args.weather_url, args.weather_bundle)
-        plant.outdoor = outdoor
-        outdoor.start()
-    plant.start()
     try:
+        plant = SimulatedPlant(
+            settings=settings,
+            layout=layout,
+            model=model,
+            now_ms=wall_ms,
+        )
+        if args.weather_url is not None:
+            outdoor = WeatherOutdoor(args.weather_url, args.weather_bundle)
+            plant.outdoor = outdoor
+            outdoor.start()
+        plant.start()
         wait_for_consuming(plant)
         LOGGER.info(
             "[%s] consuming; %d channels every %.1fs to %s",
@@ -351,12 +365,22 @@ def main() -> None:
             plant.emit_flux()
             time.sleep(args.flux_seconds)
     except KeyboardInterrupt:
-        LOGGER.info("[%s] interrupted; stopping", plant.alias)
+        LOGGER.info(
+            "[%s] interrupted; stopping",
+            plant.alias if plant else settings.service_alias,
+        )
     finally:
-        if outdoor is not None:
-            outdoor.stop()
-        plant.stop()
-        model.close()
+        try:
+            if outdoor is not None:
+                outdoor.stop()
+        finally:
+            try:
+                # stop joins the consumer thread, which raises if start
+                # never ran it.
+                if plant is not None and plant.consuming_thread.ident is not None:
+                    plant.stop()
+            finally:
+                model.close()
 
 
 if __name__ == "__main__":
