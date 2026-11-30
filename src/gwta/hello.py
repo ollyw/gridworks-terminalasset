@@ -158,8 +158,8 @@ def main() -> None:
         provision_topology(settings.rabbit.url.get_secret_value())
 
     ta = HelloTerminalAsset(settings=settings)
-    ta.start()
     try:
+        ta.start()
         wait_for_consuming(ta)
         LOGGER.info("[%s] consuming; beating every %.1fs", ta.alias, args.beat_seconds)
         while True:
@@ -168,7 +168,9 @@ def main() -> None:
     except KeyboardInterrupt:
         LOGGER.info("[%s] interrupted; stopping", ta.alias)
     finally:
-        ta.stop()
+        # stop joins the consumer thread, which raises if start never ran it.
+        if ta.consuming_thread.ident is not None:
+            ta.stop()
 
 
 if __name__ == "__main__":

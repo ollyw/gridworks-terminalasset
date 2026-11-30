@@ -7,6 +7,7 @@ channel's encoding, and simulated time advances to whatever instant the
 caller names.
 """
 
+import logging
 import shutil
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -21,6 +22,8 @@ from gwta.sema.enums import ChangeRelayPin, RelayClosedOrOpen, TelemetryName
 from gwta.sema.property_format import SpaceheatName, UTCMilliseconds
 from gwta.sema.types import SimPlantActuation
 
+LOGGER = logging.getLogger(__name__)
+
 # An FMU built by OpenModelica looks for its own events (a thermostat
 # closing, a compressor cutting out) only at the end of a step, so a long
 # advance is taken in pieces no longer than this and what the model does
@@ -33,6 +36,10 @@ LAYOUT_TYPE_PARAMETER = "layoutType"
 
 KELVIN_AT_0_C = 273.15
 M3_PER_S_PER_GPM = 6.30902e-5
+
+# Channel-name endings that share one tank or buffer depth's FMU output:
+# the depth itself, the module's temperature, and the thermistor voltage.
+DEPTH_SUFFIXES = ("", "-device", "-micro-v")
 
 ENCODER_BY_UNIT_AND_TELEMETRY: dict[
     tuple[str | None, TelemetryName], Callable[[float], int]
@@ -216,28 +223,43 @@ class FmuPlantModel(PlantModel):
 
         self.start_ms = start_ms
         self.time_s = 0.0
-        self.unzip_directory = extract(str(fmu_path))
-        self.fmu = FMU2Slave(
-            guid=description.guid,
-            unzipDirectory=self.unzip_directory,
-            modelIdentifier=description.coSimulation.modelIdentifier,
-            instanceName=fmu_path.stem,
-        )
-        self.fmu.instantiate()
-        self.fmu.setupExperiment(startTime=0.0)
-        self.set_values(
-            dict(overrides)
-            | {
-                effect.variable: effect.de_energized
-                for effect in self.effect_by_relay.values()
-            }
-        )
-        self.fmu.enterInitializationMode()
-        self.fmu.exitInitializationMode()
+        self.fmu: FMU2Slave | None = None
+        self.unzip_directory: str | None = None
+        self._instantiated = False
+        try:
+            self.unzip_directory = str(extract(str(fmu_path)))
+            slave = FMU2Slave(
+                guid=description.guid,
+                unzipDirectory=self.unzip_directory,
+                modelIdentifier=description.coSimulation.modelIdentifier,
+                instanceName=fmu_path.stem,
+            )
+            slave.instantiate()
+            self.fmu = slave
+            self._instantiated = True
+            slave.setupExperiment(startTime=0.0)
+            self.set_values(
+                dict(overrides)
+                | {
+                    effect.variable: effect.de_energized
+                    for effect in self.effect_by_relay.values()
+                }
+            )
+            slave.enterInitializationMode()
+            slave.exitInitializationMode()
+        except BaseException:
+            self.close()
+            raise
+
+    def _slave(self) -> FMU2Slave:
+        fmu = self.fmu
+        if fmu is None:
+            raise RuntimeError("the FMU is closed")
+        return fmu
 
     def set_values(self, value_by_variable: Mapping[str, float]) -> None:
         if value_by_variable:
-            self.fmu.setReal(
+            self._slave().setReal(
                 [self.reference_by_variable[name] for name in value_by_variable],
                 list(value_by_variable.values()),
             )
@@ -248,14 +270,14 @@ class FmuPlantModel(PlantModel):
         target_s = (now_ms - self.start_ms) / 1000
         while self.time_s < target_s:
             step_s = min(MAX_FMU_STEP_S, target_s - self.time_s)
-            self.fmu.doStep(
+            self._slave().doStep(
                 currentCommunicationPoint=self.time_s, communicationStepSize=step_s
             )
             self.time_s += step_s
 
     def step(self, now_ms: UTCMilliseconds) -> dict[SpaceheatName, int]:
         self.advance_to(now_ms)
-        values = self.fmu.getReal(list(self.reference_by_channel.values()))
+        values = self._slave().getReal(list(self.reference_by_channel.values()))
         return {
             channel: self.encoder_by_channel[channel](value)
             for channel, value in zip(self.reference_by_channel, values, strict=True)
@@ -276,10 +298,26 @@ class FmuPlantModel(PlantModel):
 
     def read(self, variable: str) -> float:
         """The present value of any FMU variable, in the FMU's own unit."""
-        [value] = self.fmu.getReal([self.reference_by_variable[variable]])
+        [value] = self._slave().getReal([self.reference_by_variable[variable]])
         return value
 
     def close(self) -> None:
-        self.fmu.terminate()
-        self.fmu.freeInstance()
-        shutil.rmtree(self.unzip_directory, ignore_errors=True)
+        """Release the slave and the unzipped FMU. Safe when startup failed
+        part way, and when called again."""
+        fmu = self.fmu
+        unzip = self.unzip_directory
+        instantiated = self._instantiated
+        self.fmu = None
+        self.unzip_directory = None
+        self._instantiated = False
+        if instantiated and fmu is not None:
+            try:
+                fmu.terminate()
+            except Exception:
+                LOGGER.warning("FMU terminate failed", exc_info=True)
+            try:
+                fmu.freeInstance()
+            except Exception:
+                LOGGER.warning("FMU freeInstance failed", exc_info=True)
+        if unzip is not None:
+            shutil.rmtree(unzip, ignore_errors=True)

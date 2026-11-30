@@ -17,12 +17,12 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import NamedTuple, Protocol
 
+from gwta.fmu_model import KELVIN_AT_0_C
 from gwta.sema.enums import Quantity, Unit
 
 LOGGER = logging.getLogger(__name__)
 
 OUTDOOR_INPUT = "TOutdoor"
-KELVIN_AT_0_C = 273.15
 
 # Whole degrees per scaled integer, for the temperature units a bundle's
 # observation channel uses.
@@ -142,9 +142,7 @@ def _read_json(url: str, timeout_s: float, opener: Opener) -> object:
     try:
         body = response.read()
     finally:
-        close = getattr(response, "close", None)
-        if close is not None:
-            close()
+        response.close()
     return json.loads(body)
 
 

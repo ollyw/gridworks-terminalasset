@@ -13,6 +13,7 @@ from fmpy import read_model_description
 
 from gwta.fmu_model import (
     CONTACT,
+    DEPTH_SUFFIXES,
     FmuPlantModel,
     RelayEffect,
     StateEffect,
@@ -70,7 +71,7 @@ def variable_by_channel(layout: PlantLayout) -> dict[SpaceheatName, str]:
     if store is not None:
         for tank in range(1, store.total_store_tanks + 1):
             for depth in range(1, store.temp_sensors_per_tank + 1):
-                for suffix in ("", "-device", "-micro-v"):
+                for suffix in DEPTH_SUFFIXES:
                     variables[f"tank{tank}-depth{depth}{suffix}"] = (
                         f"tankDepth[{tank},{depth}]"
                     )

@@ -9,7 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from gwta.fmu_model import RelayEffect
+from fmpy.fmi2 import FMU2Slave
+
+from gwta.fmu_model import FmuPlantModel, RelayEffect
 from gwta.house0 import effect_by_relay, house0_model, variable_by_channel
 from gwta.plant import fmu_model
 from gwta.plant_layout import PlantLayout, load_layout, load_plant_layout, plant_layout
@@ -270,6 +272,52 @@ def test_a_house_of_another_size_is_refused() -> None:
             overrides={},
             start_ms=START_MS,
         )
+
+
+@pytest.mark.fmu
+def test_a_failed_fmu_start_removes_its_unzipped_directory(monkeypatch) -> None:
+    unzipped: list[str] = []
+
+    def boom(self, *args, **kwargs) -> None:  # noqa: ARG001
+        unzipped.append(self.unzipDirectory)
+        raise RuntimeError("instantiate failed")
+
+    monkeypatch.setattr(FMU2Slave, "instantiate", boom)
+    word = load_layout(BEECH_PATH)
+    with pytest.raises(RuntimeError, match="instantiate failed"):
+        fmu_model(
+            word,
+            fmu_path=FMU_PATH,
+            layout=plant_layout(word),
+            overrides={},
+            start_ms=START_MS,
+        )
+    assert unzipped
+    assert not Path(unzipped[0]).exists()
+
+
+@pytest.mark.fmu
+def test_closing_the_fmu_removes_its_directory_even_when_terminate_fails() -> None:
+    word = load_layout(BEECH_PATH)
+    model = fmu_model(
+        word,
+        fmu_path=FMU_PATH,
+        layout=plant_layout(word),
+        overrides={},
+        start_ms=START_MS,
+    )
+    assert isinstance(model, FmuPlantModel)
+    assert model.unzip_directory is not None
+    assert model.fmu is not None
+    unzip = Path(model.unzip_directory)
+
+    def fail() -> int:
+        raise RuntimeError("terminate failed")
+
+    model.fmu.terminate = fail
+    model.close()
+    assert not unzip.exists()
+    model.close()
 
 
 @pytest.mark.fmu
