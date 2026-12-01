@@ -288,14 +288,14 @@ package Hydronic
     PCompressor = Q / bilinear(TAir, T, TOutdoorGrid, TLwtGrid, COPTable);
   end HeatPumpCycle;
 
-  model HeatPump "A monobloc heat pump with the glycol pump it owns"
+  model HeatPump "A monobloc heat pump with the glycol pump it owns: the pump runs from the call, and the compressor is asked to run once the call has stood for its start delay"
     extends HeatPumpCycle;
     parameter Real c(unit = "J/(m3.K)") "Heat capacity of the glycol by volume";
     parameter Real VFlowNominal(unit = "m3/s") "Glycol flow while the heat pump is called";
+    parameter Real tStartDelay(unit = "s") "Time a call stands before the compressor is asked to run";
     parameter Real UA(unit = "W/K") "Loss of the condenser and outdoor pipe to the outdoor air";
     parameter Real PStandby(unit = "W") "Outdoor unit with the compressor stopped";
-    parameter Real PControlBoxStandby(unit = "W");
-    parameter Real PPump(unit = "W") "Glycol pump, on the control box";
+    parameter Real PPump(unit = "W") "Glycol pump";
     FlowPort inlet annotation(Placement(transformation(origin = {100, -75}, extent = {{-10, -10}, {10, 10}})));
     VolumePort outlet annotation(Placement(transformation(origin = {100, 75}, extent = {{-10, -10}, {10, 10}})));
     RealInput call "The scada's call: 0 no call, 1 call" annotation(Placement(transformation(origin = {-100, 50}, extent = {{-10, -10}, {10, 10}})));
@@ -304,10 +304,15 @@ package Hydronic
     Real enable = min(max(call, 0), 1) * min(max(scadaControl, 0), 1);
     Real q(unit = "m3/s") = VFlowNominal * enable "Glycol flow";
     Real oduPower(unit = "W") = PCompressor + PStandby;
-    Real ctrlBoxPower(unit = "W") = PControlBoxStandby + PPump * enable;
+    Real pumpPower(unit = "W") = PPump * enable;
     Real QLoss(unit = "W") = UA * (T - TOutdoor);
+    Boolean called = enable > 0.5;
+    discrete Real tCalled(unit = "s", start = 0, fixed = true) "When the standing call began";
   equation
-    asked = enable;
+    when called then
+      tCalled = time;
+    end when;
+    asked = if called and time >= tCalled + tStartDelay then 1 else 0;
     TAir = TOutdoor;
     inlet.q = q;
     inlet.H = c * q * inlet.T;

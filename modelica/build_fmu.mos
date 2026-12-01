@@ -1,15 +1,20 @@
-// Builds two FMUs in the working directory from the models beside it:
-// KatahdinPlant.fmu from Katahdin.mo, and BeechPlant.fmu from Beech.mo and
-// the Hydronic.mo it is built of. Each is a co-simulation FMU for FMI 2.0
-// that carries its own CVODE solver, so the accuracy of a step does not
-// depend on how long the caller makes it.
+// Builds three FMUs in the working directory from the models beside it:
+// KatahdinPlant.fmu from Katahdin.mo, and BeechPlant.fmu and ElmPlant.fmu
+// from Beech.mo and Elm.mo, the House0.mo both extend and the Hydronic.mo
+// all three are built of. Each is a co-simulation FMU for FMI 2.0 that
+// carries its own CVODE solver, so the accuracy of a step does not depend
+// on how long the caller makes it.
 setCommandLineOptions("--fmiFlags=s:cvode");
 loadFile("Katahdin.mo");
 getErrorString();
 buildModelFMU(Katahdin.Plant, version = "2.0", fmuType = "cs", fileNamePrefix = "KatahdinPlant");
 getErrorString();
 loadFile("Hydronic.mo");
+loadFile("House0.mo");
 loadFile("Beech.mo");
+loadFile("Elm.mo");
 getErrorString();
 buildModelFMU(Beech.Plant, version = "2.0", fmuType = "cs", fileNamePrefix = "BeechPlant");
+getErrorString();
+buildModelFMU(Elm.Plant, version = "2.0", fmuType = "cs", fileNamePrefix = "ElmPlant");
 getErrorString();

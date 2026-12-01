@@ -12,11 +12,16 @@ import pytest
 from fmpy.fmi2 import FMU2Slave
 
 from gwta.fmu_model import FmuPlantModel, RelayEffect
-from gwta.house0 import effect_by_relay, house0_model, variable_by_channel
+from gwta.house0 import (
+    SIEG_LOOP_SOURCE,
+    effect_by_relay,
+    house0_model,
+    variable_by_channel,
+)
 from gwta.plant import fmu_model
 from gwta.plant_layout import PlantLayout, load_layout, load_plant_layout, plant_layout
-from gwta.sema.enums import ChangeRelayPin
-from gwta.sema.types import RelayControlConfig, SimPlantActuation
+from gwta.sema.types import RelayControlConfig
+from house0_bench import START_MS, House0Bench
 
 BUILD = Path(__file__).parent.parent / "build"
 FMU_PATH = BUILD / "BeechPlant.fmu"
@@ -25,7 +30,6 @@ CONFIG = Path(__file__).parent / "config"
 BEECH_PATH = CONFIG / "gw.house0.beech.layout.json"
 ORANGE_PATH = CONFIG / "gw.house0.orange.layout.json"
 HAZEL_PATH = CONFIG / "gw.house0.no.sieg.hazel.layout.json"
-START_MS = 1_794_300_000_000
 
 HELD_BY_SCADA = (
     "hp-failsafe-relay",
@@ -47,11 +51,10 @@ def layout() -> PlantLayout:
     return load_plant_layout(BEECH_PATH)
 
 
-class Bench:
-    """One plant and the clock it is stepped by. A scada in charge holds
-    every call itself and makes none, with the Siegenthaler valve held
-    where the plant starts it, keeping all; with none in charge every relay
-    is de-energized."""
+class Bench(House0Bench):
+    """A Beech plant. A scada in charge holds every call itself and makes
+    none, with the Siegenthaler valve held where the plant starts it,
+    keeping all; with none in charge every relay is de-energized."""
 
     def __init__(
         self,
@@ -59,40 +62,18 @@ class Bench:
         tick_s: int = 60,
         scada_in_charge: bool = True,
     ) -> None:
-        if not FMU_PATH.exists():
-            pytest.fail(f"{FMU_PATH} is missing: run scripts/build_fmu.sh")
-        self.layout = layout()
-        self.model = house0_model(
+        super().__init__(
             fmu_path=FMU_PATH,
-            layout=self.layout,
+            layout_path=BEECH_PATH,
+            source=SIEG_LOOP_SOURCE,
             overrides=overrides,
-            start_ms=START_MS,
+            tick_s=tick_s,
         )
-        self.now_ms = START_MS
-        self.tick_s = tick_s
-        self.history: list[dict[str, int]] = []
         if scada_in_charge:
             for relay in HELD_BY_SCADA:
                 self.put(relay, "Scada")
             self.put("hp-scada-ops-relay", "RelayOpen")
             self.put("hp-loop-on-off-relay", "RelayOpen")
-
-    def put(self, relay: str, state: str) -> None:
-        """Bring a relay to the state the layout gives that name."""
-        config = self.layout.config_by_relay[relay]
-        action = {
-            config.energized_state: ChangeRelayPin.Energize,
-            config.de_energized_state: ChangeRelayPin.DeEnergize,
-        }[state]
-        self.model.actuate(
-            SimPlantActuation(
-                relay_name=relay,
-                action=action,
-                actuation_time_unix_ms=self.now_ms,
-                actual_time_utc="2026-11-11T15:00:00.000Z",
-            ),
-            self.now_ms,
-        )
 
     def call_heat_pump(self) -> None:
         self.put("hp-scada-ops-relay", "RelayClosed")
@@ -105,20 +86,6 @@ class Bench:
         values = self.run(SIEG_TRAVEL_S + 6)
         self.put("hp-loop-on-off-relay", "RelayOpen")
         return values
-
-    def run(self, seconds: int) -> dict[str, int]:
-        end_ms = self.now_ms + seconds * 1000
-        while self.now_ms < end_ms:
-            self.now_ms = min(self.now_ms + self.tick_s * 1000, end_ms)
-            self.history.append(self.model.step(self.now_ms))
-        return self.history[-1]
-
-    def energy_imbalance(self, initial_energy: float) -> float:
-        return (self.model.read("thermalEnergy") - initial_energy) - (
-            self.model.read("heatPumpEnergy")
-            + self.model.read("boilerEnergy")
-            - self.model.read("lossEnergy")
-        )
 
 
 @pytest.fixture
@@ -141,7 +108,7 @@ def open_bench(
 
 
 def test_every_channel_of_the_house_reads_an_fmu_output() -> None:
-    variables = variable_by_channel(layout())
+    variables = variable_by_channel(layout(), SIEG_LOOP_SOURCE)
     assert variables["hp-lwt"] == "hpLwt"
     assert variables["sieg-flow"] == "siegFlow"
     assert variables["sieg-flow-hz"] == "siegFlow"
@@ -155,7 +122,7 @@ def test_every_channel_of_the_house_reads_an_fmu_output() -> None:
 
 
 def test_relays_rest_with_the_boiler_heating_the_house() -> None:
-    effects = effect_by_relay(layout())
+    effects = effect_by_relay(layout(), SIEG_LOOP_SOURCE)
     resting = {
         relay: (effect.variable, effect.de_energized)
         for relay, effect in effects.items()
@@ -201,12 +168,12 @@ def test_a_relay_is_in_the_state_the_layout_gives_its_position() -> None:
             )
         }
     )
-    assert effect_by_relay(house)["charge-discharge-relay"] == RelayEffect(
-        "valvedToCharge", energized=1.0, de_energized=0.0
-    )
-    assert effect_by_relay(swapped)["charge-discharge-relay"] == RelayEffect(
-        "valvedToCharge", energized=0.0, de_energized=1.0
-    )
+    assert effect_by_relay(house, SIEG_LOOP_SOURCE)[
+        "charge-discharge-relay"
+    ] == RelayEffect("valvedToCharge", energized=1.0, de_energized=0.0)
+    assert effect_by_relay(swapped, SIEG_LOOP_SOURCE)[
+        "charge-discharge-relay"
+    ] == RelayEffect("valvedToCharge", energized=0.0, de_energized=1.0)
 
 
 @pytest.mark.parametrize(
@@ -227,12 +194,17 @@ def test_a_relay_whose_states_the_layout_does_not_give_is_refused(
         house.config_by_relay | {relay: failsafe},
     ):
         with pytest.raises(ValueError, match=message):
-            effect_by_relay(house._replace(config_by_relay=configs))
+            effect_by_relay(house._replace(config_by_relay=configs), SIEG_LOOP_SOURCE)
 
 
-def test_a_house_with_no_siegenthaler_loop_has_no_fmu() -> None:
+@pytest.mark.fmu
+def test_a_siegenthaler_loop_fmu_is_refused_for_a_house_with_no_such_loop() -> None:
     word = load_layout(HAZEL_PATH)
-    with pytest.raises(ValueError, match="no FMU is the plant of a House0NoSieg"):
+    with pytest.raises(
+        ValueError,
+        match="BeechPlant.fmu is for gw.house0.layout, and the layout is "
+        "gw.house0.no.sieg",
+    ):
         fmu_model(
             word,
             fmu_path=FMU_PATH,
@@ -269,6 +241,7 @@ def test_a_house_of_another_size_is_refused() -> None:
         house0_model(
             fmu_path=FMU_PATH,
             layout=load_plant_layout(ORANGE_PATH),
+            source=SIEG_LOOP_SOURCE,
             overrides={},
             start_ms=START_MS,
         )

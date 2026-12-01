@@ -147,7 +147,7 @@ package KatahdinComponents
     Hydronic.RealOutput lossEnergy(unit = "J") "Heat lost to the room and the outdoor air since time zero"
       annotation(Placement(transformation(origin = {540, -154}, extent = {{-5, -5}, {5, 5}})));
 
-    Hydronic.HeatPump heatPump(c = cGlycol, VFlowNominal = VFlowPrimaryNominal, C = CHeatPump, UA = UAHeatPump, TLwtMax = TLwtMax, dTLwtRestart = dTLwtRestart, TOutdoorGrid = TOutdoorGrid, TLwtGrid = TLwtGrid, QTable = QHeatPumpTable, COPTable = COPTable, PStandby = PHeatPumpStandby, PControlBoxStandby = PControlBoxStandby, PPump = PPrimaryPump, TStart = TStartPlant)
+    Hydronic.HeatPump heatPump(c = cGlycol, VFlowNominal = VFlowPrimaryNominal, tStartDelay = 0, C = CHeatPump, UA = UAHeatPump, TLwtMax = TLwtMax, dTLwtRestart = dTLwtRestart, TOutdoorGrid = TOutdoorGrid, TLwtGrid = TLwtGrid, QTable = QHeatPumpTable, COPTable = COPTable, PStandby = PHeatPumpStandby, PPump = PPrimaryPump, TStart = TStartPlant)
       annotation(Placement(transformation(origin = {-300, 0}, extent = {{-30, -40}, {30, 40}})));
     Hydronic.Pipe glycolSupply(c = cGlycol) "Heat pump to the exchanger"
       annotation(Placement(transformation(origin = {-225, 30}, extent = {{-10, -10}, {10, 10}})));
@@ -359,7 +359,7 @@ package KatahdinComponents
     distFlow = Hydronic.meterReading(v4.q, VFlowMeterMin);
     storeFlow = Hydronic.meterReading(storeReturn.q, VFlowMeterMin);
     hpOduPower = heatPump.oduPower;
-    hpCtrlBoxPower = heatPump.ctrlBoxPower;
+    hpCtrlBoxPower = PControlBoxStandby + heatPump.pumpPower;
     distPumpPower = zones.pumpPower;
     secondaryPumpPower = secondaryPump.power;
     zoneTemperature = zones.TZone;

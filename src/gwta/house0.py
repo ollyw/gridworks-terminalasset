@@ -1,14 +1,18 @@
-"""The House0 plant with a Siegenthaler loop: a split heat pump whose
-leaving water a three-way valve keeps on the loop or sends on, a buffer, a
-store of tanks in series behind a charge/discharge valve, a zoned
-distribution loop and an oil boiler as backup. Its physics is the FMU
-generated from modelica/Beech.mo, which is Beech's plant: two zones and
-three store tanks. This module says which of the FMU's outputs each channel
-of such a house reads and which of its inputs each relay drives.
+"""The House0 plants: a buffer, a store of tanks in series behind a
+charge/discharge valve, a zoned distribution loop and an oil boiler as
+backup, heated one of two ways. With a Siegenthaler loop a split heat pump's
+leaving water is kept on the loop or sent on by a three-way valve; its
+physics is the FMU generated from modelica/Beech.mo, which is Beech's plant:
+two zones and three store tanks. With none a monobloc heat pump heats the
+water through a plate exchanger and a secondary pump; its physics is the FMU
+generated from modelica/Elm.mo, which is Elm's plant: four zones and three
+store tanks. This module says which of an FMU's outputs each channel of such
+a house reads and which of its inputs each relay drives.
 """
 
 from collections.abc import Mapping
 from pathlib import Path
+from typing import NamedTuple
 
 from fmpy import read_model_description
 
@@ -29,15 +33,12 @@ from gwta.sensing import device_encodings
 VARIABLE_BY_PLANT_CHANNEL: dict[SpaceheatName, str] = {
     "hp-lwt": "hpLwt",
     "hp-ewt": "hpEwt",
-    "sieg-hot": "siegHot",
-    "sieg-cold": "siegCold",
     "buffer-hot-pipe": "bufferHotPipe",
     "dist-swt": "distSwt",
     "dist-rwt": "distRwt",
     "store-hot-pipe": "storeHotPipe",
     "store-cold-pipe": "storeColdPipe",
     "hp-odu-pwr": "hpOduPower",
-    "hp-idu-pwr": "hpIduPower",
     "primary-pump-pwr": "primaryPumpPower",
     "store-pump-pwr": "storePumpPower",
     "dist-pump-pwr": "distPumpPower",
@@ -46,7 +47,6 @@ VARIABLE_BY_PLANT_CHANNEL: dict[SpaceheatName, str] = {
 
 VARIABLE_BY_FLOW_CHANNEL: dict[SpaceheatName, str] = {
     "primary-flow": "primaryFlow",
-    "sieg-flow": "siegFlow",
     "dist-flow": "distFlow",
     "store-flow": "storeFlow",
 }
@@ -67,18 +67,68 @@ KEEP_SEND = {"SendLess": 1.0, "SendMore": 0.0}
 HEATCALL_SOURCE = {"Scada": 1.0, "WallThermostat": 0.0}
 
 
-def variable_by_channel(layout: PlantLayout) -> dict[SpaceheatName, str]:
-    """The FMU output behind every channel a House0 house with a
-    Siegenthaler loop can show. Tank 1 is the hot tank; depth 1 is the top
-    of a tank or of the buffer. The zone at circuit position i is the
+class SourceSide(NamedTuple):
+    """What heats the water of a House0 house, as the plant of that house
+    shows it: the FMU output behind each channel and each flow meter it has
+    beyond those every House0 house has, and what each of its relays
+    drives."""
+
+    variable_by_channel: Mapping[SpaceheatName, str]
+    variable_by_flow_channel: Mapping[SpaceheatName, str]
+    state_effects: Mapping[SpaceheatName, StateEffect]
+
+
+# A split heat pump on a Siegenthaler loop, with a primary pump the scada
+# runs or hands to the heat pump.
+SIEG_LOOP_SOURCE = SourceSide(
+    variable_by_channel={
+        "sieg-hot": "siegHot",
+        "sieg-cold": "siegCold",
+        "hp-idu-pwr": "hpIduPower",
+    },
+    variable_by_flow_channel={"sieg-flow": "siegFlow"},
+    state_effects={
+        "primary-pump-failsafe-relay": StateEffect(
+            "primaryPumpScadaControl", PRIMARY_PUMP_CONTROL
+        ),
+        "primary-pump-scada-ops-relay": StateEffect("primaryPumpOn", CONTACT),
+        "hp-loop-on-off-relay": StateEffect("siegMotorOn", CONTACT),
+        "hp-loop-keep-send-relay": StateEffect("siegTowardKeep", KEEP_SEND),
+    },
+)
+
+# A monobloc heat pump that runs its own glycol pump, behind a plate
+# exchanger and a secondary pump whose feed passes through the contacts of
+# two relays in series.
+NO_SIEG_SOURCE = SourceSide(
+    variable_by_channel={
+        "secondary-lwt": "secondaryLwt",
+        "secondary-ewt": "secondaryEwt",
+        "secondary-pump-pwr": "secondaryPumpPower",
+    },
+    variable_by_flow_channel={"secondary-flow": "secondaryFlow"},
+    state_effects={
+        "secondary-pump-relay": StateEffect("secondaryPumpOn", CONTACT),
+        "secondary-pump-hack-relay": StateEffect("secondaryPumpFeed", CONTACT),
+    },
+)
+
+
+def variable_by_channel(
+    layout: PlantLayout, source: SourceSide
+) -> dict[SpaceheatName, str]:
+    """The FMU output behind every channel a House0 house heated by
+    `source` can show. Tank 1 is the hot tank; depth 1 is the top of a tank
+    or of the buffer. The zone at circuit position i is the
     model's zone i. A flow is also behind its meter's pulse rate (`-hz`),
     and a depth behind its module's temperature (`-device`) and thermistor
     voltage (`-micro-v`). A zone's thermostat wire is behind the wire's power
     when its channel is a power reading and behind the call itself, 1 or 0,
     when its channel is a pin."""
     hydronic = layout.hydronic
-    variables = dict(VARIABLE_BY_PLANT_CHANNEL)
-    for flow, variable in VARIABLE_BY_FLOW_CHANNEL.items():
+    variables = {**VARIABLE_BY_PLANT_CHANNEL, **source.variable_by_channel}
+    flows = {**VARIABLE_BY_FLOW_CHANNEL, **source.variable_by_flow_channel}
+    for flow, variable in flows.items():
         variables[flow] = variables[f"{flow}-hz"] = variable
     for depth in range(1, BUFFER_DEPTHS + 1):
         for suffix in DEPTH_SUFFIXES:
@@ -104,22 +154,19 @@ def variable_by_channel(layout: PlantLayout) -> dict[SpaceheatName, str]:
     return variables
 
 
-def state_effects(hydronic: Hydronic) -> dict[SpaceheatName, StateEffect]:
-    """What each relay of the house that switches something the model has
-    does in each of its states. The relay that powers the picos and the one
-    on the thermostats' common wire switch nothing the model has. Left to
-    itself the boiler keeps the buffer warm and the heat pump is not
-    called: its own aquastat makes no call in the model."""
+def state_effects(
+    hydronic: Hydronic, source: SourceSide
+) -> dict[SpaceheatName, StateEffect]:
+    """What each relay of a house heated by `source` that switches something
+    the model has does in each of its states. The relay that powers the
+    picos and the one on the thermostats' common wire switch nothing the
+    model has. Left to itself the boiler keeps the buffer warm and the heat
+    pump is not called: its own aquastat makes no call in the model."""
     effects = {
         "hp-scada-ops-relay": StateEffect("hpEnable", CONTACT),
-        "primary-pump-failsafe-relay": StateEffect(
-            "primaryPumpScadaControl", PRIMARY_PUMP_CONTROL
-        ),
-        "primary-pump-scada-ops-relay": StateEffect("primaryPumpOn", CONTACT),
-        "hp-loop-on-off-relay": StateEffect("siegMotorOn", CONTACT),
-        "hp-loop-keep-send-relay": StateEffect("siegTowardKeep", KEEP_SEND),
         "charge-discharge-relay": StateEffect("valvedToCharge", STORE_FLOW),
         "store-pump-relay": StateEffect("storePumpOn", CONTACT),
+        **source.state_effects,
     }
     backup = hydronic.backup
     if isinstance(backup, BoilerBackup):
@@ -140,21 +187,25 @@ def state_effects(hydronic: Hydronic) -> dict[SpaceheatName, StateEffect]:
     return effects
 
 
-def effect_by_relay(layout: PlantLayout) -> dict[SpaceheatName, RelayEffect]:
-    """What each relay of the house drives, in the states the layout gives
-    it."""
-    return relay_effects(layout, state_effects(layout.hydronic))
+def effect_by_relay(
+    layout: PlantLayout, source: SourceSide
+) -> dict[SpaceheatName, RelayEffect]:
+    """What each relay of a house heated by `source` drives, in the states
+    the layout gives it."""
+    return relay_effects(layout, state_effects(layout.hydronic, source))
 
 
 def house0_model(
     *,
     fmu_path: Path,
     layout: PlantLayout,
+    source: SourceSide,
     overrides: Mapping[str, float],
     start_ms: UTCMilliseconds,
 ) -> FmuPlantModel:
-    """A House0 plant for one house, refused if the house has more or fewer
-    zones or store tanks than the FMU was generated with."""
+    """A House0 plant for one house heated by `source`, refused if the house
+    has more or fewer zones or store tanks than the FMU was generated
+    with."""
     outputs = [v.name for v in read_model_description(str(fmu_path)).modelVariables]
     fmu_zones = sum(1 for name in outputs if name.startswith("zoneTemperature["))
     fmu_tanks = sum(
@@ -171,9 +222,9 @@ def house0_model(
     return FmuPlantModel(
         fmu_path=fmu_path,
         telemetry_by_channel=layout.telemetry_by_channel,
-        variable_by_channel=variable_by_channel(layout),
+        variable_by_channel=variable_by_channel(layout, source),
         encoding_by_channel=device_encodings(layout),
-        effect_by_relay=effect_by_relay(layout),
+        effect_by_relay=effect_by_relay(layout, source),
         overrides=overrides,
         start_ms=start_ms,
     )

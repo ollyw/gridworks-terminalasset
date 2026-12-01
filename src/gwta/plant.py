@@ -14,10 +14,12 @@ works out from the layout.
 With no more than a layout the values drift at random. With ``--fmu`` they
 are the physics of the house, run from an FMU that ``scripts/build_fmu.sh``
 generates: ``KatahdinPlant.fmu`` for a Katahdin house, ``BeechPlant.fmu``
-for a House0 house with a Siegenthaler loop::
+for a House0 house with a Siegenthaler loop and ``ElmPlant.fmu`` for one
+with none::
 
     uv run ta-plant --layout <katahdin-layout.json> --fmu build/KatahdinPlant.fmu
     uv run ta-plant --layout <house0-layout.json> --fmu build/BeechPlant.fmu
+    uv run ta-plant --layout <house0-no-sieg-layout.json> --fmu build/ElmPlant.fmu
 
 ``GWTA_SERVICE_ALIAS`` must be the alias of the layout's TerminalAsset
 GNode, whose ``g.node.gt`` the plant writes to ``GWTA_G_NODE_PATH`` when
@@ -45,7 +47,7 @@ from gwta.config import GwtaSettings
 from gwta.fmu_model import FmuPlantModel, require_layout_type
 from gwta.outdoor import OUTDOOR_INPUT, WeatherOutdoor
 from gwta.hello import provision_topology, wait_for_consuming
-from gwta.house0 import house0_model
+from gwta.house0 import NO_SIEG_SOURCE, SIEG_LOOP_SOURCE, house0_model
 from gwta.katahdin import katahdin_model
 from gwta.plant_layout import Layout, PlantLayout, load_layout, plant_layout
 from gwta.plant_model import DriftModel, PlantModel
@@ -59,6 +61,7 @@ from gwta.sema.property_format import (
 from gwta.sema.types import (
     GNodeGt,
     House0Layout,
+    House0NoSieg,
     KatahdinLayout,
     SimPlantActuation,
     SimPlantFlux,
@@ -230,19 +233,24 @@ def fmu_model(
     start_ms: UTCMilliseconds,
 ) -> FmuPlantModel:
     """The physics of the house a layout word describes. The FMU must
-    declare that layout's type word. A House0 house with no Siegenthaler
-    loop has none."""
-    if isinstance(word, KatahdinLayout):
-        require_layout_type(fmu_path, word.type_name)
-        return katahdin_model(
-            fmu_path=fmu_path, layout=layout, overrides=overrides, start_ms=start_ms
-        )
-    if isinstance(word, House0Layout):
-        require_layout_type(fmu_path, word.type_name)
-        return house0_model(
-            fmu_path=fmu_path, layout=layout, overrides=overrides, start_ms=start_ms
-        )
-    raise ValueError(f"no FMU is the plant of a {type(word).__name__}")
+    declare that layout's type word."""
+    require_layout_type(fmu_path, word.type_name)
+    match word:
+        case KatahdinLayout():
+            return katahdin_model(
+                fmu_path=fmu_path, layout=layout, overrides=overrides, start_ms=start_ms
+            )
+        case House0Layout():
+            source = SIEG_LOOP_SOURCE
+        case House0NoSieg():
+            source = NO_SIEG_SOURCE
+    return house0_model(
+        fmu_path=fmu_path,
+        layout=layout,
+        source=source,
+        overrides=overrides,
+        start_ms=start_ms,
+    )
 
 
 def main() -> None:

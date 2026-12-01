@@ -66,7 +66,7 @@ are two. `DriftModel` is a seeded random walk per channel inside bounds set
 by the channel's telemetry, which keeps the actuations it hears and does
 not act on them. `FmuPlantModel` is the physics of the house, run from an
 FMU: `KatahdinPlant.fmu` for a `gw.katahdin.layout`, `BeechPlant.fmu` for a
-`gw.house0.layout`. No FMU is the plant of a `gw.house0.no.sieg`.
+`gw.house0.layout` and `ElmPlant.fmu` for a `gw.house0.no.sieg`.
 
 ## The Katahdin plant
 
@@ -111,7 +111,7 @@ that have those.
 `modelica/Hydronic.mo` is a library of the parts of a heating plant (pipes,
 valves, check valves, pumps, flow meters, tanks, a plate exchanger, heat
 pumps, a boiler, a zoned house), each with an icon, for a Modelica tool such
-as OMEdit or Dymola. Two plants are built of it, each a placed diagram of
+as OMEdit or Dymola. Three plants are built of it, each a placed diagram of
 connected parts:
 
 - `KatahdinComponents.Plant` (`modelica/KatahdinComponents.mo`) is the
@@ -128,10 +128,22 @@ connected parts:
   its outputs are the temperatures, flows and powers the house senses. Its
   coefficients are placeholders, but for its zones', which are fitted to
   the house.
+- `Elm.Plant` (`modelica/Elm.mo`) is a House0 plant with no Siegenthaler
+  loop, Elm: a monobloc heat pump on a glycol loop, a plate exchanger and a
+  secondary pump in place of Beech's split heat pump and its valve, and four
+  zones.
 
-`KatahdinPlant.fmu` is built from `Katahdin.mo` and `BeechPlant.fmu` from
-`Beech.mo`; the FMU build also checks that `KatahdinComponents.Plant`
-translates.
+Beech and Elm are one house from the hot and cold headers on, and that
+house is written once: `House0.HouseSide` (`modelica/House0.mo`) is a
+partial model of the ISO valve, the buffer, the store behind its
+charge/discharge valve and store pump, the distribution loop and its zones,
+and the boiler with its pump and aquastat. Each plant extends it with what
+heats the water between the cold header and the hot one, and gives it the
+number of its zones and their coefficients.
+
+`KatahdinPlant.fmu` is built from `Katahdin.mo`, `BeechPlant.fmu` from
+`Beech.mo` and `ElmPlant.fmu` from `Elm.mo`; the FMU build also checks that
+`KatahdinComponents.Plant` translates.
 
 `katahdin.py` holds which input of the model each relay drives (a valve's
 position, the secondary pump, the heat pump's call) and the value that
@@ -184,8 +196,9 @@ it to `ghcr.io/thegridelectric/gwta`, tagged `<YYYYMMDD>__<short sha>`
 dated tag; the full commit sha is inside the image as the label
 `org.opencontainers.image.revision`.
 
-The image generates both FMUs, `/opt/gwta/KatahdinPlant.fmu` and
-`/opt/gwta/BeechPlant.fmu`, and installs the package beside them; its
+The image generates the three FMUs, `/opt/gwta/KatahdinPlant.fmu`,
+`/opt/gwta/BeechPlant.fmu` and `/opt/gwta/ElmPlant.fmu`, and installs the
+package beside them; its
 entrypoint is `ta-plant`. An FMU's binary is for Linux on the processor it
 was built on, so an FMU from `scripts/build_fmu.sh` loads on a Linux host
 and, on a Mac, the container is the place to run it. Every setting is a
@@ -204,13 +217,21 @@ with the same `<YYYYMMDD>__<short sha>` tag: no registry prefix, so it
 cannot be pushed by mistake, and the `__dirty` suffix says the tree it
 came from is not a commit.
 
-## The House0 plant
+## The House0 plants
 
 ```shell
 scripts/build_fmu.sh
 GWTA_SERVICE_ALIAS=<the layout's TerminalAsset alias> \
   uv run ta-plant --layout <house0-layout.json> --fmu build/BeechPlant.fmu
+GWTA_SERVICE_ALIAS=<the layout's TerminalAsset alias> \
+  uv run ta-plant --layout <house0-no-sieg-layout.json> --fmu build/ElmPlant.fmu
 ```
+
+`src/gwta/house0.py` serves both: the channels and relays every House0
+house has, and for each of the two ways one is heated a `SourceSide` with
+the channels and relays that way adds.
+
+### With a Siegenthaler loop
 
 A House0 house with a Siegenthaler loop is run from `Beech.Plant`, so the
 house it can be is Beech's: two zone circuits and three store tanks. The
@@ -221,8 +242,7 @@ gal from the bottom; an inverted layer mixes in about a second. The heat
 pump's capacity and COP tables, and a one-minute soft start of compressor
 heat and power, are fitted to Beech's buffer charges with the Millinocket
 forecast outdoor air; the indoor unit draws 36 % of the compressor power.
-`src/gwta/house0.py` says which FMU output each channel reads and which FMU
-input each relay drives:
+What each relay drives:
 
 | Relay | De-energised | Energised |
 | --- | --- | --- |
@@ -289,6 +309,41 @@ their start value through a run. `TOutdoor` does the same unless
 forecast, a straight line between the slices. `--fmu-overrides` sets any
 parameter, and any input the weather is not driving, as it does for a
 Katahdin house.
+
+### With no Siegenthaler loop
+
+A House0 house with no Siegenthaler loop is run from `Elm.Plant`, so the
+house it can be is Elm's: four zone circuits and three store tanks. From
+the headers on it is the house above, and the relays of that house (the
+heat pump's two, the boiler's, the store's two, each zone's two) do what
+the table above says. What heats it differs:
+
+- **A monobloc heat pump outdoors, on a glycol loop.** It runs its own
+  glycol pump from the moment it is called (`primary-flow`,
+  `primary-pump-pwr`). The compressor is asked to run once the call has
+  stood for 65 seconds (`tStartDelay`), rises to steady heat over a minute
+  (`tauRamp`), and after the call drops its draw is under 400 W within a
+  minute (`tauStop`). Both compressor stages are in the outdoor unit, so
+  `hp-odu-pwr` is the whole of the heat pump but its pump.
+- **A plate exchanger and a secondary pump** carry that heat to the hot
+  header (`secondary-lwt`, `secondary-ewt`, `secondary-flow`,
+  `secondary-pump-pwr`), through a check valve that keeps the boiler and
+  the store from sending water back through the exchanger.
+
+| Relay | De-energised | Energised |
+| --- | --- | --- |
+| `secondary-pump-relay` | off | the secondary pump's relay is closed |
+| `secondary-pump-hack-relay` | the pump's feed is broken | the pump's feed is made |
+
+The pump's feed passes through both contacts in series: the secondary pump
+runs only while both relays are closed. A layout without either relay is
+refused.
+
+Elm's coefficients are not fitted to Elm. The heat pump's tables, the
+exchanger, the pumps and the zones' heat loss are a Katahdin house's
+placeholders; each zone's single Katahdin lump of 4 MJ/K is split a quarter
+air and three quarters fabric; the meter on a calling zone's wire reads
+Beech's 175 W.
 
 ## Development
 

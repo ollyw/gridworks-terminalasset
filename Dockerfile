@@ -11,9 +11,9 @@
 # local build above takes the same tag with a __dirty suffix (README "The
 # image").
 #
-# The image holds the gwta package and the two FMUs,
-# /opt/gwta/KatahdinPlant.fmu and /opt/gwta/BeechPlant.fmu, and runs
-# ta-plant. An FMU's binary is for Linux on the processor the build ran on,
+# The image holds the gwta package and the three FMUs,
+# /opt/gwta/KatahdinPlant.fmu, /opt/gwta/BeechPlant.fmu and
+# /opt/gwta/ElmPlant.fmu, and runs ta-plant. An FMU's binary is for Linux on the processor the build ran on,
 # which is the processor the image is for. Either build fails if a
 # component plant does not translate. Every setting is a GWTA_ environment
 # variable; no .env is baked in.
@@ -21,12 +21,13 @@
 FROM openmodelica/openmodelica:v1.27.1-minimal AS fmu
 WORKDIR /work
 COPY modelica/ ./
-RUN omc build_fmu.mos && test -f KatahdinPlant.fmu && test -f BeechPlant.fmu
+RUN omc build_fmu.mos && test -f KatahdinPlant.fmu && test -f BeechPlant.fmu \
+    && test -f ElmPlant.fmu
 RUN omc check_components.mos > check_components.log; cat check_components.log; \
-    test "$(grep -c 'completed successfully' check_components.log)" = 2
+    test "$(grep -c 'completed successfully' check_components.log)" = 3
 
 FROM scratch AS fmu-file
-COPY --from=fmu /work/KatahdinPlant.fmu /work/BeechPlant.fmu /
+COPY --from=fmu /work/KatahdinPlant.fmu /work/BeechPlant.fmu /work/ElmPlant.fmu /
 
 FROM python:3.12-slim-bookworm AS plant
 COPY --from=ghcr.io/astral-sh/uv:0.12.23 /uv /usr/local/bin/uv
@@ -35,7 +36,7 @@ WORKDIR /app
 COPY pyproject.toml uv.lock README.md LICENSE ./
 COPY src/ src/
 RUN uv sync --locked --no-dev --no-editable
-COPY --from=fmu /work/KatahdinPlant.fmu /work/BeechPlant.fmu /opt/gwta/
+COPY --from=fmu /work/KatahdinPlant.fmu /work/BeechPlant.fmu /work/ElmPlant.fmu /opt/gwta/
 
 RUN useradd --create-home gwta
 USER gwta
