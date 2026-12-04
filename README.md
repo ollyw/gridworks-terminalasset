@@ -177,20 +177,32 @@ no boiler or with two zones adjust larch's layout and decode it again as a
 
 ### In a container
 
-```shell
-docker build -t gwta-plant .
-docker run --rm --network host \
-  -e GWTA_SERVICE_ALIAS=<the layout's TerminalAsset alias> \
-  -v <dir holding the layout>:/layouts:ro \
-  gwta-plant --layout /layouts/<katahdin-layout.json> \
-  --fmu /opt/gwta/KatahdinPlant.fmu
-```
+Each push to `dev` that changes the code, the Modelica, the lock or the
+image files builds one image for linux/amd64 and linux/arm64 and pushes
+it to `ghcr.io/thegridelectric/gwta`, tagged `<YYYYMMDD>__<short sha>`
+(the commit's UTC date and its first seven hex) and `latest`. Pin the
+dated tag; the full commit sha is inside the image as the label
+`org.opencontainers.image.revision`.
 
 The image generates both FMUs, `/opt/gwta/KatahdinPlant.fmu` and
 `/opt/gwta/BeechPlant.fmu`, and installs the package beside them; its
 entrypoint is `ta-plant`. An FMU's binary is for Linux on the processor it
 was built on, so an FMU from `scripts/build_fmu.sh` loads on a Linux host
-and, on a Mac, the container is the place to run it.
+and, on a Mac, the container is the place to run it. Every setting is a
+`GWTA_` environment variable; there is no `.env` in the image.
+
+```shell
+docker run --rm --network host \
+  -e GWTA_SERVICE_ALIAS=<the layout's TerminalAsset alias> \
+  -v <dir holding the layout>:/layouts:ro \
+  ghcr.io/thegridelectric/gwta:<tag> --layout /layouts/<katahdin-layout.json> \
+  --fmu /opt/gwta/KatahdinPlant.fmu
+```
+
+A local build is `docker build --target plant -t gwta:<tag>__dirty .`
+with the same `<YYYYMMDD>__<short sha>` tag: no registry prefix, so it
+cannot be pushed by mistake, and the `__dirty` suffix says the tree it
+came from is not a commit.
 
 ## The House0 plant
 

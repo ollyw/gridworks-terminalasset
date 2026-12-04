@@ -4,13 +4,19 @@
 #
 #   the FMUs alone     docker build --target fmu-file --output build .
 #                      (what scripts/build_fmu.sh runs)
-#   the plant image    docker build -t gwta-plant .
+#   the plant image    docker build --target plant -t gwta:<YYYYMMDD>__<short sha>__dirty .
+#
+# CI publishes the plant image as
+# ghcr.io/thegridelectric/gwta:<YYYYMMDD>__<short sha> (image.yml); the
+# local build above takes the same tag with a __dirty suffix (README "The
+# image").
 #
 # The image holds the gwta package and the two FMUs,
 # /opt/gwta/KatahdinPlant.fmu and /opt/gwta/BeechPlant.fmu, and runs
 # ta-plant. An FMU's binary is for Linux on the processor the build ran on,
 # which is the processor the image is for. Either build fails if a
-# component plant does not translate.
+# component plant does not translate. Every setting is a GWTA_ environment
+# variable; no .env is baked in.
 
 FROM openmodelica/openmodelica:v1.27.1-minimal AS fmu
 WORKDIR /work
